@@ -2,6 +2,7 @@
 #include "BWifi.h"
 #include "BTooth.h"
 #include "MQTT.h"
+#include "PayloadParser.h"
 #include "index.h"  //Web page header file
 #include <EEPROM.h>
 #include <WiFiManager.h>
@@ -162,7 +163,7 @@ void initBWifi(bool resetWifi){
   #endif
 
   server.on("/", HTTP_GET, [](AsyncWebServerRequest *request){
-      request->send_P(200, "text/html", index_html, processorWebsiteUpdates);
+      request->send_P(200, "text/html; charset=utf-8", index_html, processorWebsiteUpdates);
   });
   server.on("/switchLogging", HTTP_GET, [](AsyncWebServerRequest *request){
       msgViewerDetails = !msgViewerDetails;
@@ -172,7 +173,7 @@ void initBWifi(bool resetWifi){
       else{
         Serial.println(F("webserver BT/MQTT variable logging disabled..."));
       }
-      request->send_P(200, "text/html", index_html, processorWebsiteUpdates);
+      request->send_P(200, "text/html; charset=utf-8", index_html, processorWebsiteUpdates);
   });
   server.on("/rebootDevice", [](AsyncWebServerRequest *request) {
       request->send(200, "text/plain", "reboot in 2sec");
@@ -183,6 +184,24 @@ void initBWifi(bool resetWifi){
       request->send(200, "text/plain", "reset Wifi and reboot in 2sec");
       delay(2000);
       initBWifi(true);
+  });
+  server.on("/acOutput", HTTP_GET, [](AsyncWebServerRequest *request){
+      if (!request->hasParam("state")) {
+        request->send(400, "text/plain", "missing state");
+        return;
+      }
+      int state = request->getParam("state")->value().toInt() ? 1 : 0;
+      sendAcOutputCommand(state);
+      request->send(200, "text/plain", state ? "ac on" : "ac off");
+  });
+  server.on("/dcOutput", HTTP_GET, [](AsyncWebServerRequest *request){
+      if (!request->hasParam("state")) {
+        request->send(400, "text/plain", "missing state");
+        return;
+      }
+      int state = request->getParam("state")->value().toInt() ? 1 : 0;
+      sendDcOutputCommand(state);
+      request->send(200, "text/plain", state ? "dc on" : "dc off");
   });
   //setup web server events
   events.onConnect([](AsyncEventSourceClient *client){
@@ -198,14 +217,74 @@ void initBWifi(bool resetWifi){
   } else {
     ElegantOTA.begin(&server, wifiConfig.ota_username, wifiConfig.ota_password);
   }
+  ElegantOTA.setAutoReboot(true);
 
   server.begin();
   Serial.println(F("HTTP server started"));
 
 }
 
+static String formatOnOff(int8_t v) {
+  if (v < 0) {
+    return "--";
+  }
+  return v ? "on" : "off";
+}
+
+static String formatAcOn() {
+  return formatOnOff(getAcOutputOn());
+}
+
+static String formatDcOn() {
+  return formatOnOff(getDcOutputOn());
+}
+
+static String formatBattery() {
+  int16_t v = getBatteryPercent();
+  if (v < 0) {
+    return "--";
+  }
+  return String(v);
+}
+
+static String formatAcLoad() {
+  int16_t v = getAcOutputPower();
+  if (v < 0) {
+    return "--";
+  }
+  return String(v);
+}
+
+static String formatDcLoad() {
+  int16_t v = getDcOutputPower();
+  if (v < 0) {
+    return "--";
+  }
+  return String(v);
+}
+
+static String formatGridV() {
+  if (getAcInputVoltage() < 0) {
+    return "--";
+  }
+  return String(getAcInputVoltage(), 1);
+}
+
+static String formatKeepLast() {
+  unsigned long t = getAcKeepOnLastCmd();
+  if (t == 0) {
+    return "never";
+  }
+  return String((millis() - t) / 1000) + "s ago";
+}
+
+static String formatKeepRetries() {
+  return String(getAcKeepOnRetries()) + "/" + String(AC_OUTPUT_KEEP_ON_MAX_RETRIES);
+}
+
 void handleWebserver() {
-  
+  ElegantOTA.loop();
+
   //Serial.println(F("DEBUG handleWebserver"));
   if ((millis() - lastTimeWebUpdate) > MSG_VIEWER_REFRESH_CYCLE*1000) {
     
@@ -247,6 +326,16 @@ void handleWebserver() {
     events.send(String(getLastMQTTMessageTime()).c_str(),"mqtt_last_msg_time",millis());
     events.send(String(isBTconnected()).c_str(),"bt_connected",millis());
     events.send(String(getLastBTMessageTime()).c_str(),"bt_last_msg_time",millis());
+    events.send(formatAcOn().c_str(),"ac_on",millis());
+    events.send(formatDcOn().c_str(),"dc_on",millis());
+    events.send(formatBattery().c_str(),"battery",millis());
+    events.send(formatAcLoad().c_str(),"ac_load",millis());
+    events.send(formatDcLoad().c_str(),"dc_load",millis());
+    events.send(formatGridV().c_str(),"grid_v",millis());
+    events.send(getAcKeepOnStatus().c_str(),"keep_on_status",millis());
+    events.send(formatKeepRetries().c_str(),"keep_on_retries",millis());
+    events.send(formatKeepLast().c_str(),"keep_on_last",millis());
+    events.send(getAcSeenOn() ? "yes" : "no","keep_on_seen",millis());
     if(msgViewerDetails){
       events.send(lastMsg.c_str(),"last_msg",millis());
     } 
@@ -315,6 +404,42 @@ String processorWebsiteUpdates(const String& var){
     else{
       return String("...disabled...");
     }
+  }
+  else if(var == "FW_VERSION"){
+    return String(FIRMWARE_VERSION);
+  }
+  else if(var == "AC_ON"){
+    return formatAcOn();
+  }
+  else if(var == "DC_ON"){
+    return formatDcOn();
+  }
+  else if(var == "BATTERY"){
+    return formatBattery();
+  }
+  else if(var == "AC_LOAD"){
+    return formatAcLoad();
+  }
+  else if(var == "DC_LOAD"){
+    return formatDcLoad();
+  }
+  else if(var == "GRID_V"){
+    return formatGridV();
+  }
+  else if(var == "KEEP_ON_STATUS"){
+    return getAcKeepOnStatus();
+  }
+  else if(var == "KEEP_ON_RETRIES"){
+    return formatKeepRetries();
+  }
+  else if(var == "KEEP_ON_LAST"){
+    return formatKeepLast();
+  }
+  else if(var == "KEEP_ON_SEEN"){
+    return getAcSeenOn() ? "yes" : "no";
+  }
+  else if(var == "KEEP_ON_MIN_BAT"){
+    return String(AC_OUTPUT_KEEP_ON_MIN_BATTERY);
   }
   else //return something, else this if then else will crash in case calles without VAR set....
   {

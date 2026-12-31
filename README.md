@@ -1,6 +1,8 @@
 ## About
 This is an ESP32 based Bluetooth to MQTT Bride for BLUETTI power stations. The project is based on https://github.com/warhammerkid/bluetti_mqtt
-The code is tested on a AC300. Other Powerstations should also work but are untested yet. The discussion on https://diysolarforum.com/threads/monitoring-bluetti-systems.37870/ was a great help for understanding the protocol. 
+The code is tested on a AC300. Other Powerstations should also work but are untested yet. The discussion on https://diysolarforum.com/threads/monitoring-bluetti-systems.37870/ was a great help for understanding the protocol.
+
+This fork adds UPS AC keep-on over BLE, a web UI with AC/DC controls, and ElegantOTA auto-reboot after a successful upload. 
 
 ## Community
 Join the Discord Server https://discord.gg/fWDSBTCVmB
@@ -11,6 +13,9 @@ Join the Discord Server https://discord.gg/fWDSBTCVmB
 * display support OLED 128x64 
   * tested ESP32 WROOM with display: https://github.com/LilyGO/TTGO-T2-ESP32
 * mqtt support
+* web UI with live battery, load, grid voltage, and AC/DC on/off
+* UPS keep-on: ESP32 turns AC output back on over BLE if it drops
+* ElegantOTA auto-reboot after a successful firmware upload
 * support for BLUETTI power stations
   * AC300 (tested)
   * AC200 (tested)

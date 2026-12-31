@@ -16,4 +16,18 @@ String parse_enum_field(uint8_t data[]);
 
 extern void parse_bluetooth_data(uint8_t page, uint8_t offset, uint8_t* pData, size_t length);
 
+void sendAcOutputCommand(uint8_t on);
+void sendDcOutputCommand(uint8_t on);
+int8_t getAcOutputOn();
+int8_t getDcOutputOn();
+int16_t getBatteryPercent();
+int16_t getAcOutputPower();
+int16_t getDcOutputPower();
+float getAcInputVoltage();
+uint8_t getAcKeepOnRetries();
+unsigned long getAcKeepOnLastCmd();
+bool getAcSeenOn();
+bool getAcKeepOnPaused();
+String getAcKeepOnStatus();
+
 #endif
